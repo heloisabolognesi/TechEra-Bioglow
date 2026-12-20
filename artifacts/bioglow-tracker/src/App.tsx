@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import {
   AlertTriangle, Archive, ArrowRight, BarChart3, BookOpen, Check, CheckCircle2,
   CircleHelp, ClipboardList, Copy, Database, FileText, Gauge, LayoutDashboard,
-  Pause, Pencil, Play, Plus, Printer, RefreshCw, Search, Settings2, ShieldCheck,
-  Sparkles, Target, TimerReset, Trash2, TrendingUp, Users,
+  Moon, Pause, Pencil, Play, Plus, Printer, RefreshCw, Search, Settings2, ShieldCheck,
+  Sparkles, Sun, Target, TimerReset, Trash2, TrendingUp, Users,
 } from 'lucide-react';
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -22,6 +22,8 @@ import {
 
 const logoSrc = '/.local/conversation-workspace/files/attached_assets/77248700-98d3-11f1-935b-7db94e674134_1788022027301.jpg';
 const missionImagePath = (missionNumber: number) => `${import.meta.env.BASE_URL}mission-images/M${String(missionNumber).padStart(2, '0')}.webp`;
+type Theme = 'light' | 'dark';
+const themeStorageKey = 'techera-bioglow-theme';
 const queryClient = new QueryClient();
 
 const nav = [
@@ -92,9 +94,20 @@ function MissionMetricsTooltip({ active, payload }: any) {
 function Shell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const health = useHealthCheck();
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (typeof window === 'undefined') return 'light';
+    return window.localStorage.getItem(themeStorageKey) === 'dark' ? 'dark' : 'light';
+  });
   const currentPage = nav.concat(moreNav).find((item) =>
     location === item.href || (item.href !== '/' && location.startsWith(item.href)),
   )?.label || 'Detalhes do round';
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
+    window.localStorage.setItem(themeStorageKey, theme);
+  }, [theme]);
 
   return (
     <div className="app-shell">
@@ -146,6 +159,17 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="crumb"><span>TechEra</span><ArrowRight size={12} /><strong>{currentPage}</strong></div>
           <div className="top-actions">
             <div className="health"><i />{health.isError ? 'offline' : 'sistema pronto'}</div>
+            <button
+              type="button"
+              className="button button-ghost theme-toggle"
+              onClick={() => setTheme((current) => current === 'light' ? 'dark' : 'light')}
+              aria-label={theme === 'light' ? 'Ativar modo escuro' : 'Ativar modo claro'}
+              title={theme === 'light' ? 'Modo escuro' : 'Modo claro'}
+              data-testid="button-theme-toggle"
+            >
+              {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+              <span>{theme === 'light' ? 'Modo escuro' : 'Modo claro'}</span>
+            </button>
             <Link href="/rounds/new" className="button button-lime" data-testid="button-top-capture">
               <Plus size={14} />Registrar round
             </Link>
