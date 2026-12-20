@@ -21,6 +21,7 @@ import {
 } from '@workspace/api-client-react';
 
 const logoSrc = '/.local/conversation-workspace/files/attached_assets/77248700-98d3-11f1-935b-7db94e674134_1788022027301.jpg';
+const missionImagePath = (missionNumber: number) => `${import.meta.env.BASE_URL}mission-images/M${String(missionNumber).padStart(2, '0')}.webp`;
 const queryClient = new QueryClient();
 
 const nav = [
@@ -501,7 +502,7 @@ function NewRound() {
               const attemptedMission = !statusOverridesScoring && (mission.scoringRules || []).some((rule: any) => criterionIsAttempted(rule, criteria[rule.key]));
               return <div className={`mission-entry ${attemptedMission ? 'selected' : ''} ${statusOverridesScoring ? 'status-overridden' : ''}`} key={mission.id}>
                 <div className="mission-number">{String(mission.number).padStart(2, '0')}</div>
-                <div style={{ minWidth: 0, flex: 1 }}><strong>{mission.code} · {mission.name}</strong><p>{mission.description}</p>{mission.warning && <div className="notice" style={{ marginTop: 8 }}><CircleHelp size={13} />{mission.warning}</div>}
+                <div style={{ minWidth: 0, flex: 1 }}><div className="mission-illustration"><img src={missionImagePath(mission.number)} alt={`Ilustração da missão ${mission.code}: ${mission.name}`} loading="lazy" decoding="async" /></div><strong>{mission.code} · {mission.name}</strong><p>{mission.description}</p>{mission.warning && <div className="notice" style={{ marginTop: 8 }}><CircleHelp size={13} />{mission.warning}</div>}
                   <div className="mission-status-field">
                     <label htmlFor={`mission-status-${mission.id}`}>Status da missão</label>
                     <select
