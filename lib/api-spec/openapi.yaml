@@ -136,6 +136,11 @@ paths:
       summary: Lista rounds com filtros
       parameters:
         - in: query
+          name: competition
+          schema:
+            $ref: "#/components/schemas/Competition"
+            default: regional
+        - in: query
           name: search
           schema: { type: string }
         - in: query
@@ -185,6 +190,7 @@ paths:
       summary: Retorna um round completo
       parameters:
         - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/CompetitionQueryRequired"
       responses:
         "200":
           description: Round
@@ -198,6 +204,7 @@ paths:
       summary: Atualiza um round
       parameters:
         - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/CompetitionQueryRequired"
       requestBody:
         required: true
         content:
@@ -217,6 +224,7 @@ paths:
       summary: Move um round para a lixeira
       parameters:
         - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/CompetitionQueryRequired"
       responses:
         "204":
           description: Round arquivado
@@ -227,6 +235,7 @@ paths:
       summary: Duplica um round para nova tentativa
       parameters:
         - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/CompetitionQueryRequired"
       responses:
         "201":
           description: Cópia criada
@@ -239,6 +248,8 @@ paths:
       operationId: getDashboard
       tags: [analytics]
       summary: Resumo da visão geral
+      parameters:
+        - $ref: "#/components/parameters/CompetitionQuery"
       responses:
         "200":
           description: Resumo
@@ -251,6 +262,8 @@ paths:
       operationId: getAnalytics
       tags: [analytics]
       summary: Dados agregados de evolução
+      parameters:
+        - $ref: "#/components/parameters/CompetitionQuery"
       responses:
         "200":
           description: Análises
@@ -264,6 +277,7 @@ paths:
       tags: [rounds]
       summary: Exporta o histórico filtrado
       parameters:
+        - $ref: "#/components/parameters/CompetitionQuery"
         - in: query
           name: format
           required: true
@@ -283,12 +297,27 @@ paths:
               schema: { type: string }
 components:
   parameters:
+    CompetitionQuery:
+      in: query
+      name: competition
+      schema:
+        $ref: "#/components/schemas/Competition"
+        default: regional
+    CompetitionQueryRequired:
+      in: query
+      name: competition
+      required: true
+      schema:
+        $ref: "#/components/schemas/Competition"
     Id:
       in: path
       name: id
       required: true
       schema: { type: integer, minimum: 1 }
   schemas:
+    Competition:
+      type: string
+      enum: [regional, national]
     HealthStatus:
       type: object
       properties:
@@ -458,6 +487,9 @@ components:
       type: object
       required: [dateTime, type, plannedDurationSeconds]
       properties:
+        competition:
+          $ref: "#/components/schemas/Competition"
+          default: regional
         dateTime: { type: string, format: date-time }
         type: { type: string, enum: [training, simulation, official] }
         seasonName: { type: string, enum: ["BIOGLOW 2026–2027"] }
@@ -499,11 +531,35 @@ components:
         inspection: { $ref: "#/components/schemas/InspectionInput" }
         officialScoreNotes: { type: string }
         status: { type: string, enum: [draft, saved] }
+    RoundResponseBase:
+      type: object
+      required: [competition, dateTime, type, plannedDurationSeconds]
+      properties:
+        competition: { $ref: "#/components/schemas/Competition" }
+        dateTime: { type: string, format: date-time }
+        type: { type: string, enum: [training, simulation, official] }
+        seasonName: { type: string, enum: ["BIOGLOW 2026–2027"] }
+        event: { type: string }
+        roundNumber: { type: string }
+        memberIds: { type: array, items: { type: integer } }
+        plannedDurationSeconds: { type: integer, minimum: 0, description: "Use 0 for a stopwatch with no time limit; positive values enable countdown mode." }
+        actualDurationSeconds: { type: ["integer", "null"], minimum: 0 }
+        robotVersion: { type: string }
+        fieldSetup: { type: string }
+        fieldConditions: { type: string }
+        generalNotes: { type: string }
+        problemCauses: { type: array, items: { $ref: "#/components/schemas/ProblemCause" } }
+        otherProblem: { type: string }
+        missionResults: { type: array, items: { $ref: "#/components/schemas/MissionResult" } }
+        tokens: { $ref: "#/components/schemas/Tokens" }
+        inspection: { $ref: "#/components/schemas/Inspection" }
+        officialScoreNotes: { type: string }
+        status: { type: string, enum: [draft, saved, archived] }
     Round:
       allOf:
-        - $ref: "#/components/schemas/RoundInput"
+        - $ref: "#/components/schemas/RoundResponseBase"
         - type: object
-          required: [id, missionResults, tokens, inspection, problemCauses, otherProblem, totalScore, estimatedScore, attemptedMissions, problemsCount, scoreBreakdown, members, createdAt, updatedAt]
+          required: [id, competition, missionResults, tokens, inspection, problemCauses, totalScore, estimatedScore, attemptedMissions, problemsCount, scoreBreakdown, members, createdAt, updatedAt]
           properties:
             id: { type: integer }
             missionResults: { type: array, items: { $ref: "#/components/schemas/MissionResult" } }
@@ -523,6 +579,8 @@ components:
       type: object
       properties:
         id: { type: integer }
+        competition:
+          $ref: "#/components/schemas/Competition"
         dateTime: { type: string, format: date-time }
         type: { type: string, enum: [training, simulation, official] }
         event: { type: string }
@@ -535,7 +593,7 @@ components:
         problemCauses: { type: array, items: { $ref: "#/components/schemas/ProblemCause" } }
         otherProblem: { type: string }
         status: { type: string, enum: [draft, saved, archived] }
-      required: [id, dateTime, type, event, totalScore, attemptedMissions, members, actualDurationSeconds, robotVersion, problemsCount, problemCauses, otherProblem, status]
+        required: [id, competition, dateTime, type, event, totalScore, attemptedMissions, members, actualDurationSeconds, robotVersion, problemsCount, problemCauses, otherProblem, status]
     MissionMetric:
       type: object
       properties:

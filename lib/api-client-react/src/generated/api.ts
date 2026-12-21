@@ -21,8 +21,13 @@ import type {
 
 import type {
   Analytics,
+  ArchiveRoundParams,
   Dashboard,
+  DuplicateRoundParams,
   ExportRoundsParams,
+  GetAnalyticsParams,
+  GetDashboardParams,
+  GetRoundParams,
   HealthStatus,
   ListRoundsParams,
   Member,
@@ -34,7 +39,8 @@ import type {
   RoundSummary,
   RoundUpdate,
   Team,
-  TeamInput
+  TeamInput,
+  UpdateRoundParams
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -812,20 +818,29 @@ export const useCreateRound = <TError = ErrorType<unknown>,
       return useMutation(getCreateRoundMutationOptions(options));
     }
 
-export const getGetRoundUrl = (id: number,) => {
+export const getGetRoundUrl = (id: number,
+    params: GetRoundParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/rounds/${id}`
+  return stringifiedParams.length > 0 ? `/api/rounds/${id}?${stringifiedParams}` : `/api/rounds/${id}`
 }
 
 /**
  * @summary Retorna um round completo
  */
-export const getRound = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Round> => {
+export const getRound = async (id: number,
+    params: GetRoundParams, options?: Parameters<typeof customFetch>[1]): Promise<Round> => {
 
-  return customFetch<Round>(getGetRoundUrl(id),
+  return customFetch<Round>(getGetRoundUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -838,23 +853,25 @@ export const getRound = async (id: number, options?: Parameters<typeof customFet
 
 
 
-export const getGetRoundQueryKey = (id: number,) => {
+export const getGetRoundQueryKey = (id: number,
+    params?: GetRoundParams,) => {
     return [
-    `/api/rounds/${id}`
+    `/api/rounds/${id}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetRoundQueryOptions = <TData = Awaited<ReturnType<typeof getRound>>, TError = ErrorType<unknown>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getRound>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetRoundQueryOptions = <TData = Awaited<ReturnType<typeof getRound>>, TError = ErrorType<unknown>>(id: number,
+    params: GetRoundParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getRound>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetRoundQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetRoundQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRound>>> = ({ signal }) => getRound(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRound>>> = ({ signal }) => getRound(id,params, { signal, ...requestOptions });
 
 
 
@@ -872,11 +889,12 @@ export type GetRoundQueryError = ErrorType<unknown>
  */
 
 export function useGetRound<TData = Awaited<ReturnType<typeof getRound>>, TError = ErrorType<unknown>>(
- id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getRound>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ id: number,
+    params: GetRoundParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getRound>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetRoundQueryOptions(id,options)
+  const queryOptions = getGetRoundQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -889,21 +907,30 @@ export function useGetRound<TData = Awaited<ReturnType<typeof getRound>>, TError
 
 
 
-export const getUpdateRoundUrl = (id: number,) => {
+export const getUpdateRoundUrl = (id: number,
+    params: UpdateRoundParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/rounds/${id}`
+  return stringifiedParams.length > 0 ? `/api/rounds/${id}?${stringifiedParams}` : `/api/rounds/${id}`
 }
 
 /**
  * @summary Atualiza um round
  */
 export const updateRound = async (id: number,
-    roundUpdate: RoundUpdate, options?: Parameters<typeof customFetch>[1]): Promise<Round> => {
+    roundUpdate: RoundUpdate,
+    params: UpdateRoundParams, options?: Parameters<typeof customFetch>[1]): Promise<Round> => {
 
-  return customFetch<Round>(getUpdateRoundUrl(id),
+  return customFetch<Round>(getUpdateRoundUrl(id,params),
   {
     ...options,
     method: 'PATCH',
@@ -917,8 +944,8 @@ export const updateRound = async (id: number,
 
 
 export const getUpdateRoundMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,{id: number;data: BodyType<RoundUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,{id: number;data: BodyType<RoundUpdate>}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,{id: number;data: BodyType<RoundUpdate>;params: UpdateRoundParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,{id: number;data: BodyType<RoundUpdate>;params: UpdateRoundParams}, TContext> => {
 
 const mutationKey = ['updateRound'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -930,10 +957,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateRound>>, {id: number;data: BodyType<RoundUpdate>}> = (props) => {
-          const {id,data} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateRound>>, {id: number;data: BodyType<RoundUpdate>;params: UpdateRoundParams}> = (props) => {
+          const {id,data,params} = props ?? {};
 
-          return  updateRound(id,data,requestOptions)
+          return  updateRound(id,data,params,requestOptions)
         }
 
 
@@ -951,30 +978,39 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Atualiza um round
  */
 export const useUpdateRound = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,{id: number;data: BodyType<RoundUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRound>>, TError,{id: number;data: BodyType<RoundUpdate>;params: UpdateRoundParams}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateRound>>,
         TError,
-        {id: number;data: BodyType<RoundUpdate>},
+        {id: number;data: BodyType<RoundUpdate>;params: UpdateRoundParams},
         TContext
       > => {
       return useMutation(getUpdateRoundMutationOptions(options));
     }
 
-export const getArchiveRoundUrl = (id: number,) => {
+export const getArchiveRoundUrl = (id: number,
+    params: ArchiveRoundParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/rounds/${id}`
+  return stringifiedParams.length > 0 ? `/api/rounds/${id}?${stringifiedParams}` : `/api/rounds/${id}`
 }
 
 /**
  * @summary Move um round para a lixeira
  */
-export const archiveRound = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const archiveRound = async (id: number,
+    params: ArchiveRoundParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-  return customFetch<void>(getArchiveRoundUrl(id),
+  return customFetch<void>(getArchiveRoundUrl(id,params),
   {
     ...options,
     method: 'DELETE'
@@ -988,8 +1024,8 @@ export const archiveRound = async (id: number, options?: Parameters<typeof custo
 
 
 export const getArchiveRoundMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveRound>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof archiveRound>>, TError,{id: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveRound>>, TError,{id: number;params: ArchiveRoundParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof archiveRound>>, TError,{id: number;params: ArchiveRoundParams}, TContext> => {
 
 const mutationKey = ['archiveRound'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -1001,10 +1037,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof archiveRound>>, {id: number}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof archiveRound>>, {id: number;params: ArchiveRoundParams}> = (props) => {
+          const {id,params} = props ?? {};
 
-          return  archiveRound(id,requestOptions)
+          return  archiveRound(id,params,requestOptions)
         }
 
 
@@ -1022,30 +1058,39 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Move um round para a lixeira
  */
 export const useArchiveRound = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveRound>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveRound>>, TError,{id: number;params: ArchiveRoundParams}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof archiveRound>>,
         TError,
-        {id: number},
+        {id: number;params: ArchiveRoundParams},
         TContext
       > => {
       return useMutation(getArchiveRoundMutationOptions(options));
     }
 
-export const getDuplicateRoundUrl = (id: number,) => {
+export const getDuplicateRoundUrl = (id: number,
+    params: DuplicateRoundParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/rounds/${id}/duplicate`
+  return stringifiedParams.length > 0 ? `/api/rounds/${id}/duplicate?${stringifiedParams}` : `/api/rounds/${id}/duplicate`
 }
 
 /**
  * @summary Duplica um round para nova tentativa
  */
-export const duplicateRound = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Round> => {
+export const duplicateRound = async (id: number,
+    params: DuplicateRoundParams, options?: Parameters<typeof customFetch>[1]): Promise<Round> => {
 
-  return customFetch<Round>(getDuplicateRoundUrl(id),
+  return customFetch<Round>(getDuplicateRoundUrl(id,params),
   {
     ...options,
     method: 'POST'
@@ -1059,8 +1104,8 @@ export const duplicateRound = async (id: number, options?: Parameters<typeof cus
 
 
 export const getDuplicateRoundMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateRound>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof duplicateRound>>, TError,{id: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateRound>>, TError,{id: number;params: DuplicateRoundParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof duplicateRound>>, TError,{id: number;params: DuplicateRoundParams}, TContext> => {
 
 const mutationKey = ['duplicateRound'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -1072,10 +1117,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof duplicateRound>>, {id: number}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof duplicateRound>>, {id: number;params: DuplicateRoundParams}> = (props) => {
+          const {id,params} = props ?? {};
 
-          return  duplicateRound(id,requestOptions)
+          return  duplicateRound(id,params,requestOptions)
         }
 
 
@@ -1093,30 +1138,37 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Duplica um round para nova tentativa
  */
 export const useDuplicateRound = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateRound>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateRound>>, TError,{id: number;params: DuplicateRoundParams}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof duplicateRound>>,
         TError,
-        {id: number},
+        {id: number;params: DuplicateRoundParams},
         TContext
       > => {
       return useMutation(getDuplicateRoundMutationOptions(options));
     }
 
-export const getGetDashboardUrl = () => {
+export const getGetDashboardUrl = (params?: GetDashboardParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/dashboard`
+  return stringifiedParams.length > 0 ? `/api/dashboard?${stringifiedParams}` : `/api/dashboard`
 }
 
 /**
  * @summary Resumo da visão geral
  */
-export const getDashboard = async ( options?: Parameters<typeof customFetch>[1]): Promise<Dashboard> => {
+export const getDashboard = async (params?: GetDashboardParams, options?: Parameters<typeof customFetch>[1]): Promise<Dashboard> => {
 
-  return customFetch<Dashboard>(getGetDashboardUrl(),
+  return customFetch<Dashboard>(getGetDashboardUrl(params),
   {
     ...options,
     method: 'GET'
@@ -1129,23 +1181,23 @@ export const getDashboard = async ( options?: Parameters<typeof customFetch>[1])
 
 
 
-export const getGetDashboardQueryKey = () => {
+export const getGetDashboardQueryKey = (params?: GetDashboardParams,) => {
     return [
-    `/api/dashboard`
+    `/api/dashboard`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetDashboardQueryOptions = <TData = Awaited<ReturnType<typeof getDashboard>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboard>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetDashboardQueryOptions = <TData = Awaited<ReturnType<typeof getDashboard>>, TError = ErrorType<unknown>>(params?: GetDashboardParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboard>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetDashboardQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetDashboardQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDashboard>>> = ({ signal }) => getDashboard({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDashboard>>> = ({ signal }) => getDashboard(params, { signal, ...requestOptions });
 
 
 
@@ -1163,11 +1215,11 @@ export type GetDashboardQueryError = ErrorType<unknown>
  */
 
 export function useGetDashboard<TData = Awaited<ReturnType<typeof getDashboard>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboard>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: GetDashboardParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboard>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetDashboardQueryOptions(options)
+  const queryOptions = getGetDashboardQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -1180,20 +1232,27 @@ export function useGetDashboard<TData = Awaited<ReturnType<typeof getDashboard>>
 
 
 
-export const getGetAnalyticsUrl = () => {
+export const getGetAnalyticsUrl = (params?: GetAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/analytics`
+  return stringifiedParams.length > 0 ? `/api/analytics?${stringifiedParams}` : `/api/analytics`
 }
 
 /**
  * @summary Dados agregados de evolução
  */
-export const getAnalytics = async ( options?: Parameters<typeof customFetch>[1]): Promise<Analytics> => {
+export const getAnalytics = async (params?: GetAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<Analytics> => {
 
-  return customFetch<Analytics>(getGetAnalyticsUrl(),
+  return customFetch<Analytics>(getGetAnalyticsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -1206,23 +1265,23 @@ export const getAnalytics = async ( options?: Parameters<typeof customFetch>[1])
 
 
 
-export const getGetAnalyticsQueryKey = () => {
+export const getGetAnalyticsQueryKey = (params?: GetAnalyticsParams,) => {
     return [
-    `/api/analytics`
+    `/api/analytics`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getAnalytics>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getAnalytics>>, TError = ErrorType<unknown>>(params?: GetAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAnalyticsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetAnalyticsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAnalytics>>> = ({ signal }) => getAnalytics({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAnalytics>>> = ({ signal }) => getAnalytics(params, { signal, ...requestOptions });
 
 
 
@@ -1240,11 +1299,11 @@ export type GetAnalyticsQueryError = ErrorType<unknown>
  */
 
 export function useGetAnalytics<TData = Awaited<ReturnType<typeof getAnalytics>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: GetAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetAnalyticsQueryOptions(options)
+  const queryOptions = getGetAnalyticsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

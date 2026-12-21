@@ -5,8 +5,11 @@
  * API do TechEra BIOGLOW Tracker
  * OpenAPI spec version: 0.1.0
  */
+import type { Competition } from './competition';
+import type { CompetitionQueryParameter } from './competitionQueryParameter';
 import type { ExportRoundsFormat } from './exportRoundsFormat';
 
 export type ExportRoundsParams = {
+competition?: CompetitionQueryParameter;
 format: ExportRoundsFormat;
 };

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, Archive, ArrowRight, BarChart3, BookOpen, Check, CheckCircle2,
@@ -13,17 +13,27 @@ import { Link, Route, Switch, useLocation, useParams } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import NotFound from '@/pages/not-found';
 import {
-  getGetAnalyticsQueryKey, getGetRoundQueryKey, getGetTeamQueryKey, getListMembersQueryKey, getListRoundsQueryKey,
+  getGetAnalyticsQueryKey, getGetDashboardQueryKey, getGetRoundQueryKey, getGetTeamQueryKey, getListMembersQueryKey, getListRoundsQueryKey,
   useArchiveRound, useCreateMember, useCreateRound, useDeleteMember, useDuplicateRound,
   useGetAnalytics, useGetDashboard, useGetRound, useGetTeam, useHealthCheck,
   useListMembers, useListMissions, useListRounds, useUpdateMember, useUpdateRound,
   useUpdateTeam,
+  type Competition,
 } from '@workspace/api-client-react';
 
 const logoSrc = '/.local/conversation-workspace/files/attached_assets/77248700-98d3-11f1-935b-7db94e674134_1788022027301.jpg';
 const missionImagePath = (missionNumber: number) => `${import.meta.env.BASE_URL}mission-images/M${String(missionNumber).padStart(2, '0')}.webp`;
 type Theme = 'light' | 'dark';
 const themeStorageKey = 'techera-bioglow-theme';
+const competitionStorageKey = 'techera-bioglow-competition';
+const CompetitionContext = createContext<{ competition: Competition; setCompetition: (value: Competition) => void } | null>(null);
+
+function useCompetition() {
+  const context = useContext(CompetitionContext);
+  if (!context) throw new Error('Competition context is unavailable');
+  return context;
+}
+
 const queryClient = new QueryClient();
 
 const nav = [
@@ -91,8 +101,22 @@ function MissionMetricsTooltip({ active, payload }: any) {
   );
 }
 
+function CompetitionSelector() {
+  const { competition, setCompetition } = useCompetition();
+  return (
+    <div className="competition-switcher">
+      <label htmlFor="competition-selector">Competição</label>
+      <select id="competition-selector" className="select" value={competition} onChange={(event) => setCompetition(event.target.value as Competition)} aria-label="Selecionar competição" data-testid="select-competition">
+        <option value="regional">Regional</option>
+        <option value="national">Nacional</option>
+      </select>
+    </div>
+  );
+}
+
 function Shell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
+  const { competition } = useCompetition();
   const health = useHealthCheck();
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === 'undefined') return 'light';
@@ -159,6 +183,7 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="crumb"><span>TechEra</span><ArrowRight size={12} /><strong>{currentPage}</strong></div>
           <div className="top-actions">
             <div className="health"><i />{health.isError ? 'offline' : 'sistema pronto'}</div>
+            <CompetitionSelector />
             <button
               type="button"
               className="button button-ghost theme-toggle"
@@ -360,7 +385,8 @@ function criterionIsAttempted(rule: any, value: any) {
 }
 
 function Overview() {
-  const dashboard = useGetDashboard();
+  const { competition } = useCompetition();
+  const dashboard = useGetDashboard({ competition });
   if (dashboard.isLoading) return <div className="content"><LoadingState /></div>;
   if (dashboard.isError) return <div className="content"><PageHeading eyebrow="BIOGLOW / central de comando" title="Que bom ver você." subtitle="A inteligência dos seus rounds em um só lugar." /><ErrorState retry={() => dashboard.refetch()} /></div>;
   const data: any = dashboard.data;
@@ -406,6 +432,7 @@ function Overview() {
 }
 
 function NewRound() {
+  const { competition } = useCompetition();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const missions = useListMissions();
@@ -474,7 +501,7 @@ function NewRound() {
   );
   const save = () => create.mutate({
     data: {
-      dateTime: new Date().toISOString(), type: roundType, seasonName: 'BIOGLOW 2026–2027', event, memberIds,
+      competition, dateTime: new Date().toISOString(), type: roundType, seasonName: 'BIOGLOW 2026–2027', event, memberIds,
       plannedDurationSeconds: timerMode === 'countdown' ? plannedDurationSeconds : 0,
       actualDurationSeconds: elapsed, robotVersion: 'Versão atual',
       fieldSetup: '', fieldConditions: '', generalNotes: notes, problemCauses, otherProblem,
@@ -493,7 +520,9 @@ function NewRound() {
     } as any,
   }, {
     onSuccess: (round: any) => {
-      void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey({ competition }) });
+      void queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey({ competition }) });
+      void queryClient.invalidateQueries({ queryKey: getListRoundsQueryKey({ competition }) });
       setLocation(`/rounds/${round.id}`);
     },
     onError: () => window.alert('Não foi possível salvar o round. Verifique a conexão e tente novamente.'),
@@ -581,26 +610,30 @@ function NewRound() {
 }
 
 function Rounds() {
+  const { competition } = useCompetition();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
-  const params: any = { search: search || undefined, type: type === 'all' ? undefined : type, sort: 'recent', limit: 100 };
+  const params: any = { competition, search: search || undefined, type: type === 'all' ? undefined : type, sort: 'recent', limit: 100 };
   const rounds = useListRounds(params);
   const archive = useArchiveRound();
   const duplicate = useDuplicateRound();
   const list: any[] = rounds.data || [];
   const archiveOne = (id: number) => {
     if (window.confirm('Arquivar este round? Ele sairá do histórico ativo.')) {
-      archive.mutate({ id }, { onSuccess: () => {
+      archive.mutate({ id, params: { competition } }, { onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: getListRoundsQueryKey(params) });
-        void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey({ competition }) });
+        void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey({ competition }) });
       } });
     }
   };
-  const duplicateOne = (id: number) => duplicate.mutate({ id }, {
+  const duplicateOne = (id: number) => duplicate.mutate({ id, params: { competition } }, {
     onSuccess: (copy: any) => {
-      void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey() });
+      void queryClient.invalidateQueries({ queryKey: getListRoundsQueryKey(params) });
+      void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey({ competition }) });
+      void queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey({ competition }) });
       setLocation(`/rounds/${copy.id}`);
     },
   });
@@ -615,9 +648,10 @@ function Rounds() {
 }
 
 function RoundDetail() {
+  const { competition } = useCompetition();
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
-  const detail = useGetRound(id);
+  const detail = useGetRound(id, { competition });
   const queryClient = useQueryClient();
   const update = useUpdateRound();
   const [editing, setEditing] = useState(() => new URLSearchParams(window.location.search).get('edit') === '1');
@@ -655,9 +689,13 @@ function RoundDetail() {
       plannedDurationSeconds: timerMode === 'countdown' ? Math.max(1, plannedDurationSeconds) : 0,
       actualDurationSeconds,
     } as any,
+    params: { competition },
   }, {
     onSuccess: (next: any) => {
-      queryClient.setQueryData(getGetRoundQueryKey(id), next);
+      queryClient.setQueryData(getGetRoundQueryKey(id, { competition }), next);
+      void queryClient.invalidateQueries({ queryKey: getListRoundsQueryKey({ competition }) });
+      void queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey({ competition }) });
+      void queryClient.invalidateQueries({ queryKey: getGetAnalyticsQueryKey({ competition }) });
       setEditing(false);
     },
   });
@@ -713,7 +751,8 @@ function RoundDetail() {
 }
 
 function AnalyticsPage() {
-  const analytics = useGetAnalytics();
+  const { competition } = useCompetition();
+  const analytics = useGetAnalytics({ competition });
   const [chartMetric, setChartMetric] = useState<MissionChartMetricKey>('averageScore');
   if (analytics.isLoading) return <div className="content"><LoadingState /></div>;
   if (analytics.isError) return <div className="content"><ErrorState retry={() => analytics.refetch()} /></div>;
@@ -965,7 +1004,20 @@ function Router() {
 }
 
 function App() {
-  return <QueryClientProvider client={queryClient}><Shell><Router /></Shell></QueryClientProvider>;
+  const [competition, setCompetition] = useState<Competition>(() => {
+    if (typeof window === 'undefined') return 'regional';
+    return window.localStorage.getItem(competitionStorageKey) === 'national' ? 'national' : 'regional';
+  });
+  useEffect(() => {
+    window.localStorage.setItem(competitionStorageKey, competition);
+  }, [competition]);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <CompetitionContext.Provider value={{ competition, setCompetition }}>
+        <Shell><Router /></Shell>
+      </CompetitionContext.Provider>
+    </QueryClientProvider>
+  );
 }
 
 export default App;

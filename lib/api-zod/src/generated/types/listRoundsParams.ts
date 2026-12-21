@@ -5,10 +5,12 @@
  * API do TechEra BIOGLOW Tracker
  * OpenAPI spec version: 0.1.0
  */
+import type { Competition } from './competition';
 import type { ListRoundsSort } from './listRoundsSort';
 import type { ListRoundsType } from './listRoundsType';
 
 export type ListRoundsParams = {
+competition?: Competition;
 search?: string;
 type?: ListRoundsType;
 sort?: ListRoundsSort;

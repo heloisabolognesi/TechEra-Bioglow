@@ -5,24 +5,27 @@
  * API do TechEra BIOGLOW Tracker
  * OpenAPI spec version: 0.1.0
  */
+import type { Competition } from './competition';
 import type { ProblemCause } from './problemCause';
 import type { RoundMember } from './roundMember';
 import type { RoundSummaryStatus } from './roundSummaryStatus';
 import type { RoundSummaryType } from './roundSummaryType';
 
 export interface RoundSummary {
-  id: number;
-  dateTime: Date;
-  type: RoundSummaryType;
-  event: string;
-  totalScore: number;
-  attemptedMissions: number;
-  members: RoundMember[];
+  id?: number;
+  competition?: Competition;
+  dateTime?: Date;
+  type?: RoundSummaryType;
+  event?: string;
+  totalScore?: number;
+  attemptedMissions?: number;
+  members?: RoundMember[];
   /** @nullable */
-  actualDurationSeconds: number | null;
-  robotVersion: string;
-  problemsCount: number;
-  problemCauses: ProblemCause[];
-  otherProblem: string;
-  status: RoundSummaryStatus;
+  actualDurationSeconds?: number | null;
+  robotVersion?: string;
+  problemsCount?: number;
+  problemCauses?: ProblemCause[];
+  otherProblem?: string;
+  status?: RoundSummaryStatus;
+  required?: unknown;
 }

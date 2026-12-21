@@ -11,6 +11,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { z } from "zod/v4";
 
+export const competitionValues = ["regional", "national"] as const;
+export type Competition = typeof competitionValues[number];
+
 export const teamsTable = pgTable("bioglow_teams", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
@@ -45,6 +48,7 @@ export const missionsTable = pgTable("bioglow_missions", {
 
 export const roundsTable = pgTable("bioglow_rounds", {
   id: serial("id").primaryKey(),
+  competition: text("competition").notNull().default("regional"),
   dateTime: timestamp("date_time", { withTimezone: true }).notNull(),
   type: text("type").notNull(),
   seasonName: text("season_name").notNull().default("BIOGLOW 2026–2027"),

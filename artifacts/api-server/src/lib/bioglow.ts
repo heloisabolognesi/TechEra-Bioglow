@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, membersTable, missionsTable, roundsTable, teamsTable } from "@workspace/db";
-import type { Member, Mission, Round } from "@workspace/db";
+import type { Competition, Member, Mission, Round } from "@workspace/db";
 
 export const missionNames = [
   "Levantamento por Drone",
@@ -314,12 +314,14 @@ export async function summaryForRound(round: Round) {
       problemCauses: full.problemCauses,
       otherProblem: full.otherProblem,
     status: full.status,
+    competition: full.competition,
   };
 }
 
-export async function allRoundSummaries(limit = 50, type?: string, search?: string, sort = "recent") {
+export async function allRoundSummaries(limit = 50, type?: string, search?: string, sort = "recent", competition: Competition = "regional") {
   const filters = [eq(roundsTable.status, "saved")];
   if (type) filters.push(eq(roundsTable.type, type));
+  filters.push(eq(roundsTable.competition, competition));
   const rounds = await db.select().from(roundsTable)
     .where(and(...filters))
     .orderBy(desc(roundsTable.dateTime));

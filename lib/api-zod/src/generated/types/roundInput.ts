@@ -5,6 +5,7 @@
  * API do TechEra BIOGLOW Tracker
  * OpenAPI spec version: 0.1.0
  */
+import type { Competition } from './competition';
 import type { InspectionInput } from './inspectionInput';
 import type { MissionResultInput } from './missionResultInput';
 import type { ProblemCause } from './problemCause';
@@ -14,6 +15,7 @@ import type { RoundInputType } from './roundInputType';
 import type { TokensInput } from './tokensInput';
 
 export interface RoundInput {
+  competition?: Competition;
   dateTime: Date;
   type: RoundInputType;
   seasonName?: RoundInputSeasonName;

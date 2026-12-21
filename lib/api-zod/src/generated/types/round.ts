@@ -8,18 +8,18 @@
 import type { Inspection } from './inspection';
 import type { MissionResult } from './missionResult';
 import type { ProblemCause } from './problemCause';
-import type { RoundInput } from './roundInput';
 import type { RoundMember } from './roundMember';
+import type { RoundResponseBase } from './roundResponseBase';
 import type { ScoreBreakdown } from './scoreBreakdown';
 import type { Tokens } from './tokens';
 
-export type Round = RoundInput & {
+export type Round = RoundResponseBase & {
   id: number;
   missionResults: MissionResult[];
   tokens: Tokens;
   inspection: Inspection;
   problemCauses: ProblemCause[];
-  otherProblem: string;
+  otherProblem?: string;
   /** @minimum 0 */
   totalScore: number;
   /** @minimum 0 */

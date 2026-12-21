@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { db, membersTable, roundsTable, teamsTable } from "@workspace/db";
+import { db, membersTable, roundsTable, teamsTable, type Competition } from "@workspace/db";
 import {
   ArchiveRoundParams,
+  ArchiveRoundQueryParams,
   CreateMemberBody,
   CreateRoundBody,
   CreateRoundResponse,
@@ -10,8 +11,12 @@ import {
   DeleteMemberResponse,
   DuplicateRoundParams,
   DuplicateRoundResponse,
+  DuplicateRoundQueryParams,
   ExportRoundsQueryParams,
+  GetAnalyticsQueryParams,
+  GetDashboardQueryParams,
   GetRoundParams,
+  GetRoundQueryParams,
   GetRoundResponse,
   GetTeamResponse,
   ListMembersResponse,
@@ -23,6 +28,7 @@ import {
   UpdateMemberResponse,
   UpdateRoundBody,
   UpdateRoundParams,
+  UpdateRoundQueryParams,
   UpdateRoundResponse,
   UpdateTeamBody,
   UpdateTeamResponse,
@@ -118,7 +124,8 @@ router.get("/missions", async (_req, res): Promise<void> => {
 router.get("/rounds", async (req, res): Promise<void> => {
   await ensureSeeded();
   const params = ListRoundsQueryParams.parse(req.query);
-  res.json(ListRoundsResponse.parse(await allRoundSummaries(params.limit, params.type, params.search, params.sort)));
+  const competition = params.competition ?? "regional";
+  res.json(ListRoundsResponse.parse(await allRoundSummaries(params.limit, params.type, params.search, params.sort, competition)));
 });
 
 async function normalizeRoundBody(data: Record<string, unknown>) {
@@ -133,6 +140,7 @@ async function normalizeRoundBody(data: Record<string, unknown>) {
     otherProblem: data.otherProblem as string | undefined,
   }, await getMissions());
   return {
+    competition: (data.competition as Competition | undefined) ?? "regional",
     dateTime: data.dateTime as Date,
     type: data.type as string,
     seasonName: "BIOGLOW 2026–2027",
@@ -173,7 +181,8 @@ router.post("/rounds", async (req, res): Promise<void> => {
 
 router.get("/rounds/export", async (req, res): Promise<void> => {
   const params = ExportRoundsQueryParams.parse(req.query);
-  const rows = await allRoundSummaries();
+  const competition = params.competition ?? "regional";
+  const rows = await allRoundSummaries(50, undefined, undefined, "recent", competition);
   if (params.format === "json") {
     res.json(rows);
     return;
@@ -185,11 +194,12 @@ router.get("/rounds/export", async (req, res): Promise<void> => {
 
 router.get("/rounds/:id", async (req, res): Promise<void> => {
   const params = GetRoundParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
+  const context = GetRoundQueryParams.safeParse(req.query);
+  if (!params.success || !context.success || !context.data.competition) {
+    res.status(400).json({ error: "Contexto do round inválido" });
     return;
   }
-  const [round] = await db.select().from(roundsTable).where(eq(roundsTable.id, params.data.id));
+  const [round] = await db.select().from(roundsTable).where(and(eq(roundsTable.id, params.data.id), eq(roundsTable.competition, context.data.competition)));
   if (!round || round.status === "archived") {
     res.status(404).json({ error: "Round não encontrado" });
     return;
@@ -199,40 +209,47 @@ router.get("/rounds/:id", async (req, res): Promise<void> => {
 
 router.patch("/rounds/:id", async (req, res): Promise<void> => {
   const params = UpdateRoundParams.safeParse(req.params);
+  const context = UpdateRoundQueryParams.safeParse(req.query);
   const parsed = UpdateRoundBody.safeParse(req.body);
-  if (!params.success || !parsed.success) {
+  if (!params.success || !context.success || !context.data.competition || !parsed.success) {
     res.status(400).json({ error: "Dados do round inválidos" });
     return;
   }
-  const [current] = await db.select().from(roundsTable).where(eq(roundsTable.id, params.data.id));
+  const [current] = await db.select().from(roundsTable).where(and(eq(roundsTable.id, params.data.id), eq(roundsTable.competition, context.data.competition)));
   if (!current) {
     res.status(404).json({ error: "Round não encontrado" });
     return;
   }
   const [round] = await db.update(roundsTable)
     .set({ ...(await normalizeRoundBody({ ...current, ...parsed.data })), updatedAt: new Date() })
-    .where(eq(roundsTable.id, params.data.id))
+    .where(and(eq(roundsTable.id, params.data.id), eq(roundsTable.competition, context.data.competition)))
     .returning();
   res.json(UpdateRoundResponse.parse(await getRoundWithMembers(round)));
 });
 
 router.delete("/rounds/:id", async (req, res): Promise<void> => {
   const params = ArchiveRoundParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
+  const context = ArchiveRoundQueryParams.safeParse(req.query);
+  if (!params.success || !context.success || !context.data.competition) {
+    res.status(400).json({ error: "Contexto do round inválido" });
     return;
   }
-  await db.update(roundsTable).set({ status: "archived", updatedAt: new Date() }).where(eq(roundsTable.id, params.data.id));
+  const archived = await db.update(roundsTable).set({ status: "archived", updatedAt: new Date() }).where(and(eq(roundsTable.id, params.data.id), eq(roundsTable.competition, context.data.competition))).returning({ id: roundsTable.id });
+  if (!archived.length) {
+    res.status(404).json({ error: "Round não encontrado" });
+    return;
+  }
   res.status(204).send();
 });
 
 router.post("/rounds/:id/duplicate", async (req, res): Promise<void> => {
   const params = DuplicateRoundParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
+  const context = DuplicateRoundQueryParams.safeParse(req.query);
+  if (!params.success || !context.success || !context.data.competition) {
+    res.status(400).json({ error: "Contexto do round inválido" });
     return;
   }
-  const [original] = await db.select().from(roundsTable).where(eq(roundsTable.id, params.data.id));
+  const [original] = await db.select().from(roundsTable).where(and(eq(roundsTable.id, params.data.id), eq(roundsTable.competition, context.data.competition)));
   if (!original) {
     res.status(404).json({ error: "Round não encontrado" });
     return;
@@ -249,7 +266,9 @@ router.post("/rounds/:id/duplicate", async (req, res): Promise<void> => {
   res.status(201).json(DuplicateRoundResponse.parse(await getRoundWithMembers(copy)));
 });
 
-router.get("/dashboard", async (_req, res): Promise<void> => {
+router.get("/dashboard", async (req, res): Promise<void> => {
+  const params = GetDashboardQueryParams.parse(req.query);
+  const competition = params.competition ?? "regional";
   try {
     await ensureSeeded();
   } catch {
@@ -277,7 +296,7 @@ router.get("/dashboard", async (_req, res): Promise<void> => {
     });
     return;
   }
-  const rounds = await db.select().from(roundsTable).where(eq(roundsTable.status, "saved")).orderBy(desc(roundsTable.dateTime));
+  const rounds = await db.select().from(roundsTable).where(and(eq(roundsTable.status, "saved"), eq(roundsTable.competition, competition))).orderBy(desc(roundsTable.dateTime));
   const missions = await getMissions();
   const computedRounds = rounds.map((round) => ({
     ...round,
@@ -315,7 +334,9 @@ router.get("/dashboard", async (_req, res): Promise<void> => {
   });
 });
 
-router.get("/analytics", async (_req, res): Promise<void> => {
+router.get("/analytics", async (req, res): Promise<void> => {
+  const params = GetAnalyticsQueryParams.parse(req.query);
+  const competition = params.competition ?? "regional";
   try {
     await ensureSeeded();
   } catch {
@@ -337,7 +358,7 @@ router.get("/analytics", async (_req, res): Promise<void> => {
     });
     return;
   }
-  const rounds = await db.select().from(roundsTable).where(eq(roundsTable.status, "saved")).orderBy(asc(roundsTable.dateTime));
+  const rounds = await db.select().from(roundsTable).where(and(eq(roundsTable.status, "saved"), eq(roundsTable.competition, competition))).orderBy(asc(roundsTable.dateTime));
   const missions = await getMissions();
   const computedRounds = rounds.map((round) => ({
     ...round,

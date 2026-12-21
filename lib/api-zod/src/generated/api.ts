@@ -180,6 +180,7 @@ export const listRoundsQueryLimitMax = 100;
 
 
 export const ListRoundsQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national']).optional(),
   "search": zod.coerce.string().optional(),
   "type": zod.enum(['training', 'simulation', 'official']).optional(),
   "sort": zod.enum(['recent', 'best', 'evolution']).default(listRoundsQuerySortDefault),
@@ -187,23 +188,25 @@ export const ListRoundsQueryParams = zod.object({
 })
 
 export const ListRoundsResponseItem = zod.object({
-  "id": zod.int(),
-  "dateTime": zod.coerce.date(),
-  "type": zod.enum(['training', 'simulation', 'official']),
-  "event": zod.string(),
-  "totalScore": zod.int(),
-  "attemptedMissions": zod.int(),
+  "id": zod.int().optional(),
+  "competition": zod.enum(['regional', 'national']).optional(),
+  "dateTime": zod.coerce.date().optional(),
+  "type": zod.enum(['training', 'simulation', 'official']).optional(),
+  "event": zod.string().optional(),
+  "totalScore": zod.int().optional(),
+  "attemptedMissions": zod.int().optional(),
   "members": zod.array(zod.object({
   "memberId": zod.int(),
   "name": zod.string(),
   "nickname": zod.string().nullable()
-})),
-  "actualDurationSeconds": zod.int().nullable(),
-  "robotVersion": zod.string(),
-  "problemsCount": zod.int(),
-  "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
-  "status": zod.enum(['draft', 'saved', 'archived'])
+})).optional(),
+  "actualDurationSeconds": zod.int().nullish(),
+  "robotVersion": zod.string().optional(),
+  "problemsCount": zod.int().optional(),
+  "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])).optional(),
+  "otherProblem": zod.string().optional(),
+  "status": zod.enum(['draft', 'saved', 'archived']).optional(),
+  "required": zod.unknown().optional()
 })
 export const ListRoundsResponse = zod.array(ListRoundsResponseItem)
 
@@ -211,6 +214,7 @@ export const ListRoundsResponse = zod.array(ListRoundsResponseItem)
 /**
  * @summary Cria um round
  */
+export const createRoundBodyCompetitionDefault = `regional`;
 export const createRoundBodyPlannedDurationSecondsDefault = 150;
 export const createRoundBodyPlannedDurationSecondsMin = 0;
 
@@ -227,6 +231,7 @@ export const createRoundBodyTokensInterruptionsMin = 0;
 
 
 export const CreateRoundBody = zod.object({
+  "competition": zod.enum(['regional', 'national']).default(createRoundBodyCompetitionDefault),
   "dateTime": zod.coerce.date(),
   "type": zod.enum(['training', 'simulation', 'official']),
   "seasonName": zod.enum(['BIOGLOW 2026–2027']).optional(),
@@ -267,18 +272,24 @@ export const CreateRoundBody = zod.object({
   "status": zod.enum(['draft', 'saved']).optional()
 })
 
-export const createRoundResponseOnePlannedDurationSecondsDefault = 150;
 export const createRoundResponseOnePlannedDurationSecondsMin = 0;
 
 export const createRoundResponseOneActualDurationSecondsMin = 0;
 
+export const createRoundResponseOneMissionResultsItemPointsMin = 0;
 
 export const createRoundResponseOneMissionResultsItemCriteriaItemQuantityMin = 0;
 
-export const createRoundResponseOneTokensRemainingMin = 0;
-export const createRoundResponseOneTokensRemainingMax = 6;
+export const createRoundResponseOneMissionResultsItemCriteriaItemPointsMin = 0;
 
-export const createRoundResponseOneTokensInterruptionsMin = 0;
+export const createRoundResponseOneTokensOneRemainingMin = 0;
+export const createRoundResponseOneTokensOneRemainingMax = 6;
+
+export const createRoundResponseOneTokensOneInterruptionsMin = 0;
+
+export const createRoundResponseOneTokensTwoPointsMin = 0;
+
+export const createRoundResponseOneInspectionPointsMin = 0;
 
 export const createRoundResponseTwoMissionResultsItemPointsMin = 0;
 
@@ -315,26 +326,32 @@ export const createRoundResponseTwoScoreBreakdownTotalMin = 0;
 
 
 export const CreateRoundResponse = zod.object({
+  "competition": zod.enum(['regional', 'national']),
   "dateTime": zod.coerce.date(),
   "type": zod.enum(['training', 'simulation', 'official']),
   "seasonName": zod.enum(['BIOGLOW 2026–2027']).optional(),
   "event": zod.string().optional(),
   "roundNumber": zod.string().optional(),
   "memberIds": zod.array(zod.int()).optional(),
-  "plannedDurationSeconds": zod.int().min(createRoundResponseOnePlannedDurationSecondsMin).default(createRoundResponseOnePlannedDurationSecondsDefault).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
+  "plannedDurationSeconds": zod.int().min(createRoundResponseOnePlannedDurationSecondsMin).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
   "actualDurationSeconds": zod.int().min(createRoundResponseOneActualDurationSecondsMin).nullish(),
   "robotVersion": zod.string().optional(),
   "fieldSetup": zod.string().optional(),
   "fieldConditions": zod.string().optional(),
   "generalNotes": zod.string().optional(),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "missionResults": zod.array(zod.object({
-  "missionId": zod.int().min(1),
+  "missionId": zod.int(),
+  "status": zod.enum(['not_attempted', 'failed', 'partial', 'complete', 'bonus', 'not_applicable']),
+  "attempted": zod.boolean(),
+  "points": zod.int().min(createRoundResponseOneMissionResultsItemPointsMin),
   "criteria": zod.array(zod.object({
   "key": zod.string(),
+  "label": zod.string(),
   "achieved": zod.boolean(),
   "quantity": zod.int().min(createRoundResponseOneMissionResultsItemCriteriaItemQuantityMin),
+  "points": zod.int().min(createRoundResponseOneMissionResultsItemCriteriaItemPointsMin),
   "selection": zod.string().nullable()
 })),
   "failureType": zod.string().nullable(),
@@ -343,16 +360,19 @@ export const CreateRoundResponse = zod.object({
 })),
   "tokens": zod.object({
   "started": zod.literal(6),
-  "remaining": zod.int().min(createRoundResponseOneTokensRemainingMin).max(createRoundResponseOneTokensRemainingMax),
-  "interruptions": zod.int().min(createRoundResponseOneTokensInterruptionsMin),
+  "remaining": zod.int().min(createRoundResponseOneTokensOneRemainingMin).max(createRoundResponseOneTokensOneRemainingMax),
+  "interruptions": zod.int().min(createRoundResponseOneTokensOneInterruptionsMin),
   "notes": zod.string()
-}),
+}).and(zod.object({
+  "points": zod.int().min(createRoundResponseOneTokensTwoPointsMin)
+})),
   "inspection": zod.object({
   "status": zod.enum(['approved', 'rejected', 'unregistered']),
+  "points": zod.int().min(createRoundResponseOneInspectionPointsMin),
   "notes": zod.string()
 }),
   "officialScoreNotes": zod.string().optional(),
-  "status": zod.enum(['draft', 'saved']).optional()
+  "status": zod.enum(['draft', 'saved', 'archived']).optional()
 }).and(zod.object({
   "id": zod.int(),
   "missionResults": zod.array(zod.object({
@@ -386,7 +406,7 @@ export const CreateRoundResponse = zod.object({
   "notes": zod.string()
 }),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "totalScore": zod.int().min(createRoundResponseTwoTotalScoreMin),
   "estimatedScore": zod.int().min(createRoundResponseTwoEstimatedScoreMin),
   "attemptedMissions": zod.int().min(createRoundResponseTwoAttemptedMissionsMin).max(createRoundResponseTwoAttemptedMissionsMax),
@@ -417,18 +437,28 @@ export const GetRoundParams = zod.object({
   "id": zod.coerce.number().int().min(1)
 })
 
-export const getRoundResponseOnePlannedDurationSecondsDefault = 150;
+export const GetRoundQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national'])
+})
+
 export const getRoundResponseOnePlannedDurationSecondsMin = 0;
 
 export const getRoundResponseOneActualDurationSecondsMin = 0;
 
+export const getRoundResponseOneMissionResultsItemPointsMin = 0;
 
 export const getRoundResponseOneMissionResultsItemCriteriaItemQuantityMin = 0;
 
-export const getRoundResponseOneTokensRemainingMin = 0;
-export const getRoundResponseOneTokensRemainingMax = 6;
+export const getRoundResponseOneMissionResultsItemCriteriaItemPointsMin = 0;
 
-export const getRoundResponseOneTokensInterruptionsMin = 0;
+export const getRoundResponseOneTokensOneRemainingMin = 0;
+export const getRoundResponseOneTokensOneRemainingMax = 6;
+
+export const getRoundResponseOneTokensOneInterruptionsMin = 0;
+
+export const getRoundResponseOneTokensTwoPointsMin = 0;
+
+export const getRoundResponseOneInspectionPointsMin = 0;
 
 export const getRoundResponseTwoMissionResultsItemPointsMin = 0;
 
@@ -465,26 +495,32 @@ export const getRoundResponseTwoScoreBreakdownTotalMin = 0;
 
 
 export const GetRoundResponse = zod.object({
+  "competition": zod.enum(['regional', 'national']),
   "dateTime": zod.coerce.date(),
   "type": zod.enum(['training', 'simulation', 'official']),
   "seasonName": zod.enum(['BIOGLOW 2026–2027']).optional(),
   "event": zod.string().optional(),
   "roundNumber": zod.string().optional(),
   "memberIds": zod.array(zod.int()).optional(),
-  "plannedDurationSeconds": zod.int().min(getRoundResponseOnePlannedDurationSecondsMin).default(getRoundResponseOnePlannedDurationSecondsDefault).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
+  "plannedDurationSeconds": zod.int().min(getRoundResponseOnePlannedDurationSecondsMin).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
   "actualDurationSeconds": zod.int().min(getRoundResponseOneActualDurationSecondsMin).nullish(),
   "robotVersion": zod.string().optional(),
   "fieldSetup": zod.string().optional(),
   "fieldConditions": zod.string().optional(),
   "generalNotes": zod.string().optional(),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "missionResults": zod.array(zod.object({
-  "missionId": zod.int().min(1),
+  "missionId": zod.int(),
+  "status": zod.enum(['not_attempted', 'failed', 'partial', 'complete', 'bonus', 'not_applicable']),
+  "attempted": zod.boolean(),
+  "points": zod.int().min(getRoundResponseOneMissionResultsItemPointsMin),
   "criteria": zod.array(zod.object({
   "key": zod.string(),
+  "label": zod.string(),
   "achieved": zod.boolean(),
   "quantity": zod.int().min(getRoundResponseOneMissionResultsItemCriteriaItemQuantityMin),
+  "points": zod.int().min(getRoundResponseOneMissionResultsItemCriteriaItemPointsMin),
   "selection": zod.string().nullable()
 })),
   "failureType": zod.string().nullable(),
@@ -493,16 +529,19 @@ export const GetRoundResponse = zod.object({
 })),
   "tokens": zod.object({
   "started": zod.literal(6),
-  "remaining": zod.int().min(getRoundResponseOneTokensRemainingMin).max(getRoundResponseOneTokensRemainingMax),
-  "interruptions": zod.int().min(getRoundResponseOneTokensInterruptionsMin),
+  "remaining": zod.int().min(getRoundResponseOneTokensOneRemainingMin).max(getRoundResponseOneTokensOneRemainingMax),
+  "interruptions": zod.int().min(getRoundResponseOneTokensOneInterruptionsMin),
   "notes": zod.string()
-}),
+}).and(zod.object({
+  "points": zod.int().min(getRoundResponseOneTokensTwoPointsMin)
+})),
   "inspection": zod.object({
   "status": zod.enum(['approved', 'rejected', 'unregistered']),
+  "points": zod.int().min(getRoundResponseOneInspectionPointsMin),
   "notes": zod.string()
 }),
   "officialScoreNotes": zod.string().optional(),
-  "status": zod.enum(['draft', 'saved']).optional()
+  "status": zod.enum(['draft', 'saved', 'archived']).optional()
 }).and(zod.object({
   "id": zod.int(),
   "missionResults": zod.array(zod.object({
@@ -536,7 +575,7 @@ export const GetRoundResponse = zod.object({
   "notes": zod.string()
 }),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "totalScore": zod.int().min(getRoundResponseTwoTotalScoreMin),
   "estimatedScore": zod.int().min(getRoundResponseTwoEstimatedScoreMin),
   "attemptedMissions": zod.int().min(getRoundResponseTwoAttemptedMissionsMin).max(getRoundResponseTwoAttemptedMissionsMax),
@@ -565,6 +604,10 @@ export const GetRoundResponse = zod.object({
 
 export const UpdateRoundParams = zod.object({
   "id": zod.coerce.number().int().min(1)
+})
+
+export const UpdateRoundQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national'])
 })
 
 export const updateRoundBodyPlannedDurationSecondsMin = 0;
@@ -622,18 +665,24 @@ export const UpdateRoundBody = zod.object({
   "status": zod.enum(['draft', 'saved']).optional()
 })
 
-export const updateRoundResponseOnePlannedDurationSecondsDefault = 150;
 export const updateRoundResponseOnePlannedDurationSecondsMin = 0;
 
 export const updateRoundResponseOneActualDurationSecondsMin = 0;
 
+export const updateRoundResponseOneMissionResultsItemPointsMin = 0;
 
 export const updateRoundResponseOneMissionResultsItemCriteriaItemQuantityMin = 0;
 
-export const updateRoundResponseOneTokensRemainingMin = 0;
-export const updateRoundResponseOneTokensRemainingMax = 6;
+export const updateRoundResponseOneMissionResultsItemCriteriaItemPointsMin = 0;
 
-export const updateRoundResponseOneTokensInterruptionsMin = 0;
+export const updateRoundResponseOneTokensOneRemainingMin = 0;
+export const updateRoundResponseOneTokensOneRemainingMax = 6;
+
+export const updateRoundResponseOneTokensOneInterruptionsMin = 0;
+
+export const updateRoundResponseOneTokensTwoPointsMin = 0;
+
+export const updateRoundResponseOneInspectionPointsMin = 0;
 
 export const updateRoundResponseTwoMissionResultsItemPointsMin = 0;
 
@@ -670,26 +719,32 @@ export const updateRoundResponseTwoScoreBreakdownTotalMin = 0;
 
 
 export const UpdateRoundResponse = zod.object({
+  "competition": zod.enum(['regional', 'national']),
   "dateTime": zod.coerce.date(),
   "type": zod.enum(['training', 'simulation', 'official']),
   "seasonName": zod.enum(['BIOGLOW 2026–2027']).optional(),
   "event": zod.string().optional(),
   "roundNumber": zod.string().optional(),
   "memberIds": zod.array(zod.int()).optional(),
-  "plannedDurationSeconds": zod.int().min(updateRoundResponseOnePlannedDurationSecondsMin).default(updateRoundResponseOnePlannedDurationSecondsDefault).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
+  "plannedDurationSeconds": zod.int().min(updateRoundResponseOnePlannedDurationSecondsMin).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
   "actualDurationSeconds": zod.int().min(updateRoundResponseOneActualDurationSecondsMin).nullish(),
   "robotVersion": zod.string().optional(),
   "fieldSetup": zod.string().optional(),
   "fieldConditions": zod.string().optional(),
   "generalNotes": zod.string().optional(),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "missionResults": zod.array(zod.object({
-  "missionId": zod.int().min(1),
+  "missionId": zod.int(),
+  "status": zod.enum(['not_attempted', 'failed', 'partial', 'complete', 'bonus', 'not_applicable']),
+  "attempted": zod.boolean(),
+  "points": zod.int().min(updateRoundResponseOneMissionResultsItemPointsMin),
   "criteria": zod.array(zod.object({
   "key": zod.string(),
+  "label": zod.string(),
   "achieved": zod.boolean(),
   "quantity": zod.int().min(updateRoundResponseOneMissionResultsItemCriteriaItemQuantityMin),
+  "points": zod.int().min(updateRoundResponseOneMissionResultsItemCriteriaItemPointsMin),
   "selection": zod.string().nullable()
 })),
   "failureType": zod.string().nullable(),
@@ -698,16 +753,19 @@ export const UpdateRoundResponse = zod.object({
 })),
   "tokens": zod.object({
   "started": zod.literal(6),
-  "remaining": zod.int().min(updateRoundResponseOneTokensRemainingMin).max(updateRoundResponseOneTokensRemainingMax),
-  "interruptions": zod.int().min(updateRoundResponseOneTokensInterruptionsMin),
+  "remaining": zod.int().min(updateRoundResponseOneTokensOneRemainingMin).max(updateRoundResponseOneTokensOneRemainingMax),
+  "interruptions": zod.int().min(updateRoundResponseOneTokensOneInterruptionsMin),
   "notes": zod.string()
-}),
+}).and(zod.object({
+  "points": zod.int().min(updateRoundResponseOneTokensTwoPointsMin)
+})),
   "inspection": zod.object({
   "status": zod.enum(['approved', 'rejected', 'unregistered']),
+  "points": zod.int().min(updateRoundResponseOneInspectionPointsMin),
   "notes": zod.string()
 }),
   "officialScoreNotes": zod.string().optional(),
-  "status": zod.enum(['draft', 'saved']).optional()
+  "status": zod.enum(['draft', 'saved', 'archived']).optional()
 }).and(zod.object({
   "id": zod.int(),
   "missionResults": zod.array(zod.object({
@@ -741,7 +799,7 @@ export const UpdateRoundResponse = zod.object({
   "notes": zod.string()
 }),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "totalScore": zod.int().min(updateRoundResponseTwoTotalScoreMin),
   "estimatedScore": zod.int().min(updateRoundResponseTwoEstimatedScoreMin),
   "attemptedMissions": zod.int().min(updateRoundResponseTwoAttemptedMissionsMin).max(updateRoundResponseTwoAttemptedMissionsMax),
@@ -772,6 +830,10 @@ export const ArchiveRoundParams = zod.object({
   "id": zod.coerce.number().int().min(1)
 })
 
+export const ArchiveRoundQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national'])
+})
+
 export const ArchiveRoundResponse = zod.void()
 
 
@@ -785,18 +847,28 @@ export const DuplicateRoundParams = zod.object({
   "id": zod.coerce.number().int().min(1)
 })
 
-export const duplicateRoundResponseOnePlannedDurationSecondsDefault = 150;
+export const DuplicateRoundQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national'])
+})
+
 export const duplicateRoundResponseOnePlannedDurationSecondsMin = 0;
 
 export const duplicateRoundResponseOneActualDurationSecondsMin = 0;
 
+export const duplicateRoundResponseOneMissionResultsItemPointsMin = 0;
 
 export const duplicateRoundResponseOneMissionResultsItemCriteriaItemQuantityMin = 0;
 
-export const duplicateRoundResponseOneTokensRemainingMin = 0;
-export const duplicateRoundResponseOneTokensRemainingMax = 6;
+export const duplicateRoundResponseOneMissionResultsItemCriteriaItemPointsMin = 0;
 
-export const duplicateRoundResponseOneTokensInterruptionsMin = 0;
+export const duplicateRoundResponseOneTokensOneRemainingMin = 0;
+export const duplicateRoundResponseOneTokensOneRemainingMax = 6;
+
+export const duplicateRoundResponseOneTokensOneInterruptionsMin = 0;
+
+export const duplicateRoundResponseOneTokensTwoPointsMin = 0;
+
+export const duplicateRoundResponseOneInspectionPointsMin = 0;
 
 export const duplicateRoundResponseTwoMissionResultsItemPointsMin = 0;
 
@@ -833,26 +905,32 @@ export const duplicateRoundResponseTwoScoreBreakdownTotalMin = 0;
 
 
 export const DuplicateRoundResponse = zod.object({
+  "competition": zod.enum(['regional', 'national']),
   "dateTime": zod.coerce.date(),
   "type": zod.enum(['training', 'simulation', 'official']),
   "seasonName": zod.enum(['BIOGLOW 2026–2027']).optional(),
   "event": zod.string().optional(),
   "roundNumber": zod.string().optional(),
   "memberIds": zod.array(zod.int()).optional(),
-  "plannedDurationSeconds": zod.int().min(duplicateRoundResponseOnePlannedDurationSecondsMin).default(duplicateRoundResponseOnePlannedDurationSecondsDefault).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
+  "plannedDurationSeconds": zod.int().min(duplicateRoundResponseOnePlannedDurationSecondsMin).describe('Use 0 for a stopwatch with no time limit; positive values enable countdown mode.'),
   "actualDurationSeconds": zod.int().min(duplicateRoundResponseOneActualDurationSecondsMin).nullish(),
   "robotVersion": zod.string().optional(),
   "fieldSetup": zod.string().optional(),
   "fieldConditions": zod.string().optional(),
   "generalNotes": zod.string().optional(),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "missionResults": zod.array(zod.object({
-  "missionId": zod.int().min(1),
+  "missionId": zod.int(),
+  "status": zod.enum(['not_attempted', 'failed', 'partial', 'complete', 'bonus', 'not_applicable']),
+  "attempted": zod.boolean(),
+  "points": zod.int().min(duplicateRoundResponseOneMissionResultsItemPointsMin),
   "criteria": zod.array(zod.object({
   "key": zod.string(),
+  "label": zod.string(),
   "achieved": zod.boolean(),
   "quantity": zod.int().min(duplicateRoundResponseOneMissionResultsItemCriteriaItemQuantityMin),
+  "points": zod.int().min(duplicateRoundResponseOneMissionResultsItemCriteriaItemPointsMin),
   "selection": zod.string().nullable()
 })),
   "failureType": zod.string().nullable(),
@@ -861,16 +939,19 @@ export const DuplicateRoundResponse = zod.object({
 })),
   "tokens": zod.object({
   "started": zod.literal(6),
-  "remaining": zod.int().min(duplicateRoundResponseOneTokensRemainingMin).max(duplicateRoundResponseOneTokensRemainingMax),
-  "interruptions": zod.int().min(duplicateRoundResponseOneTokensInterruptionsMin),
+  "remaining": zod.int().min(duplicateRoundResponseOneTokensOneRemainingMin).max(duplicateRoundResponseOneTokensOneRemainingMax),
+  "interruptions": zod.int().min(duplicateRoundResponseOneTokensOneInterruptionsMin),
   "notes": zod.string()
-}),
+}).and(zod.object({
+  "points": zod.int().min(duplicateRoundResponseOneTokensTwoPointsMin)
+})),
   "inspection": zod.object({
   "status": zod.enum(['approved', 'rejected', 'unregistered']),
+  "points": zod.int().min(duplicateRoundResponseOneInspectionPointsMin),
   "notes": zod.string()
 }),
   "officialScoreNotes": zod.string().optional(),
-  "status": zod.enum(['draft', 'saved']).optional()
+  "status": zod.enum(['draft', 'saved', 'archived']).optional()
 }).and(zod.object({
   "id": zod.int(),
   "missionResults": zod.array(zod.object({
@@ -904,7 +985,7 @@ export const DuplicateRoundResponse = zod.object({
   "notes": zod.string()
 }),
   "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
+  "otherProblem": zod.string().optional(),
   "totalScore": zod.int().min(duplicateRoundResponseTwoTotalScoreMin),
   "estimatedScore": zod.int().min(duplicateRoundResponseTwoEstimatedScoreMin),
   "attemptedMissions": zod.int().min(duplicateRoundResponseTwoAttemptedMissionsMin).max(duplicateRoundResponseTwoAttemptedMissionsMax),
@@ -928,6 +1009,10 @@ export const DuplicateRoundResponse = zod.object({
 /**
  * @summary Resumo da visão geral
  */
+export const GetDashboardQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national']).optional()
+})
+
 export const getDashboardResponseFocusMissionsMax = 3;
 
 
@@ -939,23 +1024,25 @@ export const GetDashboardResponse = zod.object({
   "totalRounds": zod.int(),
   "averageTokens": zod.number(),
   "latestRounds": zod.array(zod.object({
-  "id": zod.int(),
-  "dateTime": zod.coerce.date(),
-  "type": zod.enum(['training', 'simulation', 'official']),
-  "event": zod.string(),
-  "totalScore": zod.int(),
-  "attemptedMissions": zod.int(),
+  "id": zod.int().optional(),
+  "competition": zod.enum(['regional', 'national']).optional(),
+  "dateTime": zod.coerce.date().optional(),
+  "type": zod.enum(['training', 'simulation', 'official']).optional(),
+  "event": zod.string().optional(),
+  "totalScore": zod.int().optional(),
+  "attemptedMissions": zod.int().optional(),
   "members": zod.array(zod.object({
   "memberId": zod.int(),
   "name": zod.string(),
   "nickname": zod.string().nullable()
-})),
-  "actualDurationSeconds": zod.int().nullable(),
-  "robotVersion": zod.string(),
-  "problemsCount": zod.int(),
-  "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
-  "status": zod.enum(['draft', 'saved', 'archived'])
+})).optional(),
+  "actualDurationSeconds": zod.int().nullish(),
+  "robotVersion": zod.string().optional(),
+  "problemsCount": zod.int().optional(),
+  "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])).optional(),
+  "otherProblem": zod.string().optional(),
+  "status": zod.enum(['draft', 'saved', 'archived']).optional(),
+  "required": zod.unknown().optional()
 })),
   "missionMetrics": zod.array(zod.object({
   "missionId": zod.int(),
@@ -986,6 +1073,10 @@ export const GetDashboardResponse = zod.object({
 /**
  * @summary Dados agregados de evolução
  */
+export const GetAnalyticsQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national']).optional()
+})
+
 export const GetAnalyticsResponse = zod.object({
   "scoreTrend": zod.array(zod.object({
   "date": zod.string(),
@@ -1014,26 +1105,29 @@ export const GetAnalyticsResponse = zod.object({
  * @summary Exporta o histórico filtrado
  */
 export const ExportRoundsQueryParams = zod.object({
+  "competition": zod.enum(['regional', 'national']).optional(),
   "format": zod.enum(['csv', 'json'])
 })
 
 export const ExportRoundsResponseItem = zod.object({
-  "id": zod.int(),
-  "dateTime": zod.coerce.date(),
-  "type": zod.enum(['training', 'simulation', 'official']),
-  "event": zod.string(),
-  "totalScore": zod.int(),
-  "attemptedMissions": zod.int(),
+  "id": zod.int().optional(),
+  "competition": zod.enum(['regional', 'national']).optional(),
+  "dateTime": zod.coerce.date().optional(),
+  "type": zod.enum(['training', 'simulation', 'official']).optional(),
+  "event": zod.string().optional(),
+  "totalScore": zod.int().optional(),
+  "attemptedMissions": zod.int().optional(),
   "members": zod.array(zod.object({
   "memberId": zod.int(),
   "name": zod.string(),
   "nickname": zod.string().nullable()
-})),
-  "actualDurationSeconds": zod.int().nullable(),
-  "robotVersion": zod.string(),
-  "problemsCount": zod.int(),
-  "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])),
-  "otherProblem": zod.string(),
-  "status": zod.enum(['draft', 'saved', 'archived'])
+})).optional(),
+  "actualDurationSeconds": zod.int().nullish(),
+  "robotVersion": zod.string().optional(),
+  "problemsCount": zod.int().optional(),
+  "problemCauses": zod.array(zod.enum(['position', 'curve', 'attachment_error', 'nervousness', 'programming', 'time'])).optional(),
+  "otherProblem": zod.string().optional(),
+  "status": zod.enum(['draft', 'saved', 'archived']).optional(),
+  "required": zod.unknown().optional()
 })
 export const ExportRoundsResponse = zod.array(ExportRoundsResponseItem)

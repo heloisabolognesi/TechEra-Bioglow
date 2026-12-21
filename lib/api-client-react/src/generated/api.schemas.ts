@@ -5,6 +5,14 @@
  * API do TechEra BIOGLOW Tracker
  * OpenAPI spec version: 0.1.0
  */
+export type Competition = typeof Competition[keyof typeof Competition];
+
+
+export const Competition = {
+  regional: 'regional',
+  national: 'national',
+} as const;
+
 export interface HealthStatus {
   status: string;
 }
@@ -305,6 +313,7 @@ export const RoundInputStatus = {
 } as const;
 
 export interface RoundInput {
+  competition?: Competition;
   dateTime: string;
   type: RoundInputType;
   seasonName?: RoundInputSeasonName;
@@ -388,13 +397,69 @@ export interface RoundUpdate {
   status?: RoundUpdateStatus;
 }
 
-export type Round = RoundInput & {
+export type RoundResponseBaseType = typeof RoundResponseBaseType[keyof typeof RoundResponseBaseType];
+
+
+export const RoundResponseBaseType = {
+  training: 'training',
+  simulation: 'simulation',
+  official: 'official',
+} as const;
+
+export type RoundResponseBaseSeasonName = typeof RoundResponseBaseSeasonName[keyof typeof RoundResponseBaseSeasonName];
+
+
+export const RoundResponseBaseSeasonName = {
+  'BIOGLOW_2026–2027': 'BIOGLOW 2026–2027',
+} as const;
+
+export type RoundResponseBaseStatus = typeof RoundResponseBaseStatus[keyof typeof RoundResponseBaseStatus];
+
+
+export const RoundResponseBaseStatus = {
+  draft: 'draft',
+  saved: 'saved',
+  archived: 'archived',
+} as const;
+
+export interface RoundResponseBase {
+  competition: Competition;
+  dateTime: string;
+  type: RoundResponseBaseType;
+  seasonName?: RoundResponseBaseSeasonName;
+  event?: string;
+  roundNumber?: string;
+  memberIds?: number[];
+  /**
+     * Use 0 for a stopwatch with no time limit; positive values enable countdown mode.
+     * @minimum 0
+     */
+  plannedDurationSeconds: number;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  actualDurationSeconds?: number | null;
+  robotVersion?: string;
+  fieldSetup?: string;
+  fieldConditions?: string;
+  generalNotes?: string;
+  problemCauses?: ProblemCause[];
+  otherProblem?: string;
+  missionResults?: MissionResult[];
+  tokens?: Tokens;
+  inspection?: Inspection;
+  officialScoreNotes?: string;
+  status?: RoundResponseBaseStatus;
+}
+
+export type Round = RoundResponseBase & {
   id: number;
   missionResults: MissionResult[];
   tokens: Tokens;
   inspection: Inspection;
   problemCauses: ProblemCause[];
-  otherProblem: string;
+  otherProblem?: string;
   /** @minimum 0 */
   totalScore: number;
   /** @minimum 0 */
@@ -431,20 +496,22 @@ export const RoundSummaryStatus = {
 } as const;
 
 export interface RoundSummary {
-  id: number;
-  dateTime: string;
-  type: RoundSummaryType;
-  event: string;
-  totalScore: number;
-  attemptedMissions: number;
-  members: RoundMember[];
+  id?: number;
+  competition?: Competition;
+  dateTime?: string;
+  type?: RoundSummaryType;
+  event?: string;
+  totalScore?: number;
+  attemptedMissions?: number;
+  members?: RoundMember[];
   /** @nullable */
-  actualDurationSeconds: number | null;
-  robotVersion: string;
-  problemsCount: number;
-  problemCauses: ProblemCause[];
-  otherProblem: string;
-  status: RoundSummaryStatus;
+  actualDurationSeconds?: number | null;
+  robotVersion?: string;
+  problemsCount?: number;
+  problemCauses?: ProblemCause[];
+  otherProblem?: string;
+  status?: RoundSummaryStatus;
+  required?: unknown;
 }
 
 export type MissionMetricPriority = typeof MissionMetricPriority[keyof typeof MissionMetricPriority];
@@ -498,7 +565,12 @@ export interface Analytics {
   problemHistory: AnalyticsProblemHistoryItem[];
 }
 
+export type CompetitionQueryParameter = Competition;
+
+export type CompetitionQueryRequiredParameter = Competition;
+
 export type ListRoundsParams = {
+competition?: Competition;
 search?: string;
 type?: ListRoundsType;
 sort?: ListRoundsSort;
@@ -527,7 +599,32 @@ export const ListRoundsSort = {
   evolution: 'evolution',
 } as const;
 
+export type GetRoundParams = {
+competition: CompetitionQueryRequiredParameter;
+};
+
+export type UpdateRoundParams = {
+competition: CompetitionQueryRequiredParameter;
+};
+
+export type ArchiveRoundParams = {
+competition: CompetitionQueryRequiredParameter;
+};
+
+export type DuplicateRoundParams = {
+competition: CompetitionQueryRequiredParameter;
+};
+
+export type GetDashboardParams = {
+competition?: CompetitionQueryParameter;
+};
+
+export type GetAnalyticsParams = {
+competition?: CompetitionQueryParameter;
+};
+
 export type ExportRoundsParams = {
+competition?: CompetitionQueryParameter;
 format: ExportRoundsFormat;
 };
 
