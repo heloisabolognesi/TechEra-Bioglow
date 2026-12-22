@@ -15,6 +15,18 @@ function requiresDevelopmentFixture() {
   return configured ? undefined : "requires TEST_API_URL, TEST_REGIONAL_ROUND_ID and TEST_NATIONAL_ROUND_ID";
 }
 
+function collectIds(value: unknown): number[] {
+  if (Array.isArray(value)) {
+    return value.flatMap(collectIds);
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const ownId = typeof record.id === "number" ? [record.id] : [];
+    return [...ownId, ...Object.values(record).flatMap(collectIds)];
+  }
+  return [];
+}
+
 test("Regional detail succeeds only with Regional context", { skip: requiresDevelopmentFixture() }, async () => {
   const response = await request(`/api/rounds/${regionalId}?competition=regional`);
   assert.equal(response.status, 200);
@@ -58,9 +70,22 @@ test("Regional and National list, dashboard and analytics responses remain isola
     ]);
     assert.equal(regional.status, 200);
     assert.equal(national.status, 200);
-    const regionalText = await regional.text();
-    const nationalText = await national.text();
-    assert.equal(nationalText.includes(`\"id\":${regionalId}`), false, `${endpoint} leaked Regional data into National response`);
-    assert.equal(regionalText.includes(`\"id\":${nationalId}`), false, `${endpoint} leaked National data into Regional response`);
+    const regionalIds = collectIds(await regional.json());
+    const nationalIds = collectIds(await national.json());
+    assert.equal(nationalIds.includes(regionalId), false, `${endpoint} leaked Regional data into National response`);
+    assert.equal(regionalIds.includes(nationalId), false, `${endpoint} leaked National data into Regional response`);
   }
+});
+
+test("Regional and National exports remain isolated", { skip: requiresDevelopmentFixture() }, async () => {
+  const [regional, national] = await Promise.all([
+    request("/api/rounds/export?competition=regional&format=json"),
+    request("/api/rounds/export?competition=national&format=json"),
+  ]);
+  assert.equal(regional.status, 200);
+  assert.equal(national.status, 200);
+  const regionalIds = collectIds(await regional.json());
+  const nationalIds = collectIds(await national.json());
+  assert.equal(nationalIds.includes(regionalId), false, "Export leaked Regional data into National response");
+  assert.equal(regionalIds.includes(nationalId), false, "Export leaked National data into Regional response");
 });
