@@ -1,0 +1,382 @@
+name: Neon logical backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type BACKUP_AND_VALIDATE to authorize this manual run"
+        required: true
+        type: string
+
+env:
+  PGSSLMODE: verify-full
+  PGSSLROOTCERT: system
+  PGCHANNELBINDING: require
+
+permissions:
+  contents: read
+
+jobs:
+  backup-and-validate:
+    name: Dump production and validate isolated restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: neon-backup
+
+    steps:
+      - name: Require explicit manual confirmation
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = "BACKUP_AND_VALIDATE" || {
+            echo "Invalid confirmation; no backup was started."
+            exit 1
+          }
+
+      - name: Install PostgreSQL client, CA store and age
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client ca-certificates age curl
+          update-ca-certificates
+          pg_dump --version
+          pg_restore --version
+          psql --version
+          age --version
+          curl --version | head -1
+
+      - name: Validate restore branch through Neon API
+        env:
+          NEON_API_KEY_READONLY: ${{ secrets.NEON_API_KEY_READONLY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          NEON_RESTORE_TEST_BRANCH_ID: ${{ secrets.NEON_RESTORE_TEST_BRANCH_ID }}
+          NEON_RESTORE_TEST_BRANCH_NAME: ${{ secrets.NEON_RESTORE_TEST_BRANCH_NAME }}
+          NEON_BRANCH_RESPONSE: ${{ runner.temp }}/neon-branch.json
+          NEON_CURL_CONFIG: ${{ runner.temp }}/neon-curl.conf
+          NEON_API_ERROR: ${{ runner.temp }}/neon-api.err
+        run: |
+          set -euo pipefail
+          test -n "${NEON_API_KEY_READONLY:-}" || { echo "Missing Neon API read credential; refusing to continue."; exit 1; }
+          test -n "${NEON_PROJECT_ID:-}" || { echo "Missing Neon project identity; refusing to continue."; exit 1; }
+          test -n "${NEON_RESTORE_TEST_BRANCH_ID:-}" || { echo "Missing restore branch identity; refusing to continue."; exit 1; }
+          test -n "${NEON_RESTORE_TEST_BRANCH_NAME:-}" || { echo "Missing restore branch name; refusing to continue."; exit 1; }
+
+          umask 077
+          printf 'header = "Authorization: Bearer %s"\n' "$NEON_API_KEY_READONLY" > "$NEON_CURL_CONFIG"
+          printf 'header = "Accept: application/json"\n' >> "$NEON_CURL_CONFIG"
+          chmod 600 "$NEON_CURL_CONFIG"
+          if ! curl --config "$NEON_CURL_CONFIG" \
+            --fail --silent --show-error --proto '=https' --tlsv1.2 \
+            --output "$NEON_BRANCH_RESPONSE" \
+            "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$NEON_RESTORE_TEST_BRANCH_ID" \
+            2>"$NEON_API_ERROR"; then
+            echo "Neon API branch identity validation failed; response details withheld."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          response = json.loads(pathlib.Path(os.environ["NEON_BRANCH_RESPONSE"]).read_text())
+          branch = response.get("branch", response)
+          expected_project = os.environ["NEON_PROJECT_ID"]
+          expected_branch = os.environ["NEON_RESTORE_TEST_BRANCH_ID"]
+          expected_name = os.environ["NEON_RESTORE_TEST_BRANCH_NAME"]
+
+          actual_project = branch.get("project_id") or response.get("project_id")
+          actual_branch = branch.get("id")
+          actual_name = branch.get("name")
+          default_value = branch.get("default") if "default" in branch else branch.get("is_default")
+
+          if not actual_project or not actual_branch or not actual_name or default_value is None:
+              raise SystemExit("Neon API response lacks required branch identity fields.")
+          if actual_project != expected_project or actual_branch != expected_branch:
+              raise SystemExit("Neon API branch identity did not match the approved destination.")
+          if actual_name != expected_name or actual_name.lower() == "production":
+              raise SystemExit("Neon API returned an unexpected or production branch name.")
+          if default_value is True:
+              raise SystemExit("The restore destination cannot be the project's default branch.")
+          print("Neon API independently confirmed the non-default restore branch identity.")
+          PY
+
+      - name: Prepare temporary PostgreSQL credentials
+        env:
+          NEON_PRODUCTION_READONLY_URL: ${{ secrets.NEON_PRODUCTION_READONLY_URL }}
+          NEON_RESTORE_TEST_URL: ${{ secrets.NEON_RESTORE_TEST_URL }}
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+        run: |
+          set -euo pipefail
+          test -n "${NEON_PRODUCTION_READONLY_URL:-}" || { echo "Missing production database credential."; exit 1; }
+          test -n "${NEON_RESTORE_TEST_URL:-}" || { echo "Missing restore database credential."; exit 1; }
+
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import urllib.parse
+
+          source = os.environ["NEON_PRODUCTION_READONLY_URL"]
+          target = os.environ["NEON_RESTORE_TEST_URL"]
+          parsed = {}
+
+          for label, raw in (("production", source), ("test", target)):
+              item = urllib.parse.urlparse(raw)
+              if item.scheme not in ("postgres", "postgresql") or not item.hostname:
+                  raise SystemExit(f"Invalid {label} PostgreSQL URL.")
+              hostname = item.hostname.lower()
+              if "pooler" in hostname:
+                  raise SystemExit(f"The {label} URL must use a direct, unpooled Neon endpoint.")
+              if any(char in raw for char in ("\r", "\n")):
+                  raise SystemExit(f"Invalid newline in {label} PostgreSQL URL.")
+              if not item.path or item.path == "/":
+                  raise SystemExit(f"The {label} URL must name a database.")
+              parsed[label] = item
+
+          if parsed["production"].hostname.lower() == parsed["test"].hostname.lower():
+              raise SystemExit("Production and restore-test endpoints must be different.")
+
+          def pgpass_escape(value):
+              return value.replace("\\", "\\\\").replace(":", "\\:")
+
+          service_file = pathlib.Path(os.environ["PGSERVICEFILE"])
+          pass_file = pathlib.Path(os.environ["PGPASSFILE"])
+          service_file.write_text(
+              "[production]\n"
+              f"host={parsed['production'].hostname}\n"
+              f"port={parsed['production'].port or 5432}\n"
+              f"dbname={urllib.parse.unquote(parsed['production'].path.lstrip('/'))}\n"
+              f"user={urllib.parse.unquote(parsed['production'].username or '')}\n"
+              "sslmode=verify-full\n"
+              "sslrootcert=system\n"
+              "channel_binding=require\n\n"
+              "[restore-test]\n"
+              f"host={parsed['test'].hostname}\n"
+              f"port={parsed['test'].port or 5432}\n"
+              f"dbname={urllib.parse.unquote(parsed['test'].path.lstrip('/'))}\n"
+              f"user={urllib.parse.unquote(parsed['test'].username or '')}\n"
+              "sslmode=verify-full\n"
+              "sslrootcert=system\n"
+              "channel_binding=require\n",
+              encoding="utf-8",
+          )
+          pass_file.write_text(
+              f"{pgpass_escape(parsed['production'].hostname)}:{parsed['production'].port or 5432}:"
+              f"{pgpass_escape(urllib.parse.unquote(parsed['production'].path.lstrip('/')))}:"
+              f"{pgpass_escape(urllib.parse.unquote(parsed['production'].username or ''))}:"
+              f"{pgpass_escape(urllib.parse.unquote(parsed['production'].password or ''))}\n"
+              f"{pgpass_escape(parsed['test'].hostname)}:{parsed['test'].port or 5432}:"
+              f"{pgpass_escape(urllib.parse.unquote(parsed['test'].path.lstrip('/')))}:"
+              f"{pgpass_escape(urllib.parse.unquote(parsed['test'].username or ''))}:"
+              f"{pgpass_escape(urllib.parse.unquote(parsed['test'].password or ''))}\n",
+              encoding="utf-8",
+          )
+          service_file.chmod(0o600)
+          pass_file.chmod(0o600)
+          print("Temporary PostgreSQL credential files prepared without printing connection values.")
+
+      - name: Verify production role and read privileges
+        env:
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-production-privileges.err
+        run: |
+          set -euo pipefail
+          if ! checks="$(psql service=production \
+            --set=ON_ERROR_STOP=1 \
+            --no-align \
+            --tuples-only \
+            --command="
+              SELECT
+                CASE WHEN has_schema_privilege(current_user, 'public', 'USAGE') THEN 'schema-ok' ELSE 'schema-denied' END,
+                CASE WHEN has_database_privilege(current_user, current_database(), 'CREATE') THEN 'database-create-enabled' ELSE 'database-create-denied' END,
+                CASE WHEN COALESCE((SELECT bool_and(has_table_privilege(current_user, format('%I.%I', schemaname, tablename), 'SELECT')) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')), true) THEN 'tables-ok' ELSE 'tables-denied' END,
+                CASE WHEN COALESCE((SELECT bool_and(has_sequence_privilege(current_user, format('%I.%I', sequence_schema, sequence_name), 'SELECT')) FROM information_schema.sequences WHERE sequence_schema NOT IN ('pg_catalog', 'information_schema')), true) THEN 'sequences-ok' ELSE 'sequences-denied' END,
+                CASE WHEN COALESCE((SELECT bool_or(has_table_privilege(current_user, format('%I.%I', schemaname, tablename), 'INSERT') OR has_table_privilege(current_user, format('%I.%I', schemaname, tablename), 'UPDATE') OR has_table_privilege(current_user, format('%I.%I', schemaname, tablename), 'DELETE') OR has_table_privilege(current_user, format('%I.%I', schemaname, tablename), 'TRUNCATE')) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')), false) THEN 'write-enabled' ELSE 'read-only' END;
+            ")" 2>"$DB_ERROR_LOG"; then
+            echo "Production privilege validation failed; database details withheld from logs."
+            exit 1
+          fi
+          expected="schema-ok|database-create-denied|tables-ok|sequences-ok|read-only"
+          test "$checks" = "$expected" || { echo "Production role failed the read-only privilege checks."; exit 1; }
+
+      - name: Capture pre-migration schema state
+        id: source_schema
+        env:
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-source-schema.err
+        run: |
+          set -euo pipefail
+          mkdir -p backup-output
+          if ! competition_column_count="$(psql service=production \
+            --set=ON_ERROR_STOP=1 --no-align --tuples-only \
+            --command="SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bioglow_rounds' AND column_name = 'competition';" \
+            2>"$DB_ERROR_LOG")"; then
+            echo "Source schema validation failed; database details withheld from logs."
+            exit 1
+          fi
+          case "$competition_column_count" in
+            0|1) ;;
+            *) echo "Unexpected competition schema state."; exit 1 ;;
+          esac
+          printf 'competition_column_count=%s\n' "$competition_column_count" > backup-output/source-schema-state.txt
+          printf 'competition_column_count=%s\n' "$competition_column_count" >> "$GITHUB_OUTPUT"
+
+      - name: Create custom-format logical dump
+        id: dump
+        env:
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-pg-dump.err
+        run: |
+          set -euo pipefail
+          umask 077
+          backup_file="backup-output/neondb-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          if ! pg_dump -Fc --no-owner --no-acl --file="$backup_file" service=production 2>"$DB_ERROR_LOG"; then
+            echo "pg_dump failed; database details withheld from logs."
+            exit 1
+          fi
+          test -s "$backup_file"
+          printf 'backup_file=%s\n' "$backup_file" >> "$GITHUB_OUTPUT"
+
+      - name: Validate archive table of contents
+        env:
+          BACKUP_FILE: ${{ steps.dump.outputs.backup_file }}
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-archive-list.err
+        run: |
+          set -euo pipefail
+          if ! pg_restore --list "$BACKUP_FILE" > backup-output/restore-toc.txt 2>"$DB_ERROR_LOG"; then
+            echo "Backup archive listing failed; archive details withheld from logs."
+            exit 1
+          fi
+          test -s backup-output/restore-toc.txt
+          grep -Eq '^[0-9]+;[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+TABLE[[:space:]]+public[[:space:]]+bioglow_rounds[[:space:]]' backup-output/restore-toc.txt
+          grep -Eq '^[0-9]+;[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+TABLE[[:space:]]+DATA[[:space:]]+public[[:space:]]+bioglow_rounds[[:space:]]' backup-output/restore-toc.txt
+
+      - name: Verify restore target identity and isolation
+        env:
+          NEON_RESTORE_TEST_BRANCH_ID: ${{ secrets.NEON_RESTORE_TEST_BRANCH_ID }}
+          NEON_RESTORE_TEST_DATABASE: ${{ secrets.NEON_RESTORE_TEST_DATABASE }}
+          NEON_RESTORE_TEST_MARKER: ${{ secrets.NEON_RESTORE_TEST_MARKER }}
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          IDENTITY_SQL: ${{ runner.temp }}/neon-identity-check.sql
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-restore-identity.err
+        run: |
+          set -euo pipefail
+          test -n "${NEON_RESTORE_TEST_BRANCH_ID:-}" || { echo "Missing restore branch identity."; exit 1; }
+          test -n "${NEON_RESTORE_TEST_DATABASE:-}" || { echo "Missing restore database identity."; exit 1; }
+          test -n "${NEON_RESTORE_TEST_MARKER:-}" || { echo "Missing restore target marker."; exit 1; }
+          python3 - <<'PY'
+          import os
+          import pathlib
+          marker = os.environ["NEON_RESTORE_TEST_MARKER"].replace("'", "''")
+          pathlib.Path(os.environ["IDENTITY_SQL"]).write_text(
+              "SELECT current_database() || E'\\t' || branch_id || E'\\t' || environment FROM backup_guard.identity "
+              f"WHERE marker = '{marker}';\n", encoding="utf-8")
+          pathlib.Path(os.environ["IDENTITY_SQL"]).chmod(0o600)
+          PY
+          if ! identity="$(psql service=restore-test --set=ON_ERROR_STOP=1 --no-align --tuples-only --file="$IDENTITY_SQL" 2>"$DB_ERROR_LOG")"; then
+            echo "Restore target identity query failed; database details withheld from logs."
+            exit 1
+          fi
+          expected="$(printf '%s\t%s\tdisposable' "$NEON_RESTORE_TEST_DATABASE" "$NEON_RESTORE_TEST_BRANCH_ID")"
+          test "$identity" = "$expected" || { echo "Restore target identity did not match the approved API branch and disposable database."; exit 1; }
+          if ! public_tables="$(psql service=restore-test --set=ON_ERROR_STOP=1 --no-align --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'backup_guard');" 2>>"$DB_ERROR_LOG")"; then
+            echo "Restore target isolation query failed; database details withheld from logs."
+            exit 1
+          fi
+          test "$public_tables" = "0" || { echo "Restore target contains user tables; refusing to overwrite it."; exit 1; }
+
+      - name: Restore into isolated disposable database
+        env:
+          BACKUP_FILE: ${{ steps.dump.outputs.backup_file }}
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-restore.err
+        run: |
+          set -euo pipefail
+          if ! pg_restore --exit-on-error --no-owner --no-acl --dbname=service=restore-test "$BACKUP_FILE" 2>"$DB_ERROR_LOG"; then
+            echo "Restore failed; database error details withheld from logs."
+            exit 1
+          fi
+
+      - name: Validate restored snapshot contents
+        env:
+          SOURCE_COMPETITION_COLUMN_COUNT: ${{ steps.source_schema.outputs.competition_column_count }}
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          DB_ERROR_LOG: ${{ runner.temp }}/neon-restore-validation.err
+        run: |
+          set -euo pipefail
+          mkdir -p backup-output
+          if ! psql service=restore-test --set=ON_ERROR_STOP=1 --no-align --tuples-only --command="
+            SELECT 'bioglow_rounds=' || count(*) FROM public.bioglow_rounds;
+            SELECT 'bioglow_members=' || count(*) FROM public.bioglow_members;
+            SELECT 'bioglow_missions=' || count(*) FROM public.bioglow_missions;
+            SELECT 'bioglow_teams=' || count(*) FROM public.bioglow_teams;
+            SELECT 'competition_column_count=' || count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bioglow_rounds' AND column_name = 'competition';
+          " > backup-output/restored-validation.txt 2>"$DB_ERROR_LOG"; then
+            echo "Restored database validation failed; database details withheld from logs."
+            exit 1
+          fi
+          sort -o backup-output/restored-validation.txt backup-output/restored-validation.txt
+          grep -Eq '^bioglow_rounds=[0-9]+$' backup-output/restored-validation.txt
+          grep -Eq '^bioglow_members=[0-9]+$' backup-output/restored-validation.txt
+          grep -Eq '^bioglow_missions=[0-9]+$' backup-output/restored-validation.txt
+          grep -Eq '^bioglow_teams=[0-9]+$' backup-output/restored-validation.txt
+          restored_competition="$(sed -n 's/^competition_column_count=//p' backup-output/restored-validation.txt)"
+          test "$restored_competition" = "$SOURCE_COMPETITION_COLUMN_COUNT" || { echo "Restored competition schema state differs from source state."; exit 1; }
+
+      - name: Encrypt backup with age before artifact upload
+        if: success()
+        env:
+          BACKUP_FILE: ${{ steps.dump.outputs.backup_file }}
+          NEON_BACKUP_AGE_RECIPIENT: ${{ secrets.NEON_BACKUP_AGE_RECIPIENT }}
+          AGE_ERROR_LOG: ${{ runner.temp }}/neon-age.err
+        run: |
+          set -euo pipefail
+          test -n "${NEON_BACKUP_AGE_RECIPIENT:-}" || { echo "Missing age recipient; refusing to upload backup."; exit 1; }
+          case "$NEON_BACKUP_AGE_RECIPIENT" in age1*) ;; *) echo "Invalid age recipient format; refusing to upload backup."; exit 1 ;; esac
+          if ! age -r "$NEON_BACKUP_AGE_RECIPIENT" --output="$BACKUP_FILE.age" "$BACKUP_FILE" 2>"$AGE_ERROR_LOG"; then
+            echo "Backup encryption failed; encryption details withheld from logs."
+            exit 1
+          fi
+          test -s "$BACKUP_FILE.age"
+          shred --remove "$BACKUP_FILE"
+          sha256sum "$BACKUP_FILE.age" > backup-output/ENCRYPTED_SHA256SUMS
+
+      - name: Upload authenticated encrypted backup evidence only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-logical-backup-${{ github.run_id }}
+          path: |
+            backup-output/*.dump.age
+            backup-output/ENCRYPTED_SHA256SUMS
+            backup-output/restore-toc.txt
+            backup-output/source-schema-state.txt
+            backup-output/restored-validation.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove temporary credentials, errors and plaintext files
+        if: always()
+        env:
+          PGSERVICEFILE: ${{ runner.temp }}/neon-pg-service.conf
+          PGPASSFILE: ${{ runner.temp }}/neon-pgpass
+          IDENTITY_SQL: ${{ runner.temp }}/neon-identity-check.sql
+          BACKUP_FILE: ${{ steps.dump.outputs.backup_file }}
+          ENCRYPTED_BACKUP_FILE: ${{ steps.dump.outputs.backup_file }}.age
+          NEON_BRANCH_RESPONSE: ${{ runner.temp }}/neon-branch.json
+          NEON_CURL_CONFIG: ${{ runner.temp }}/neon-curl.conf
+        run: |
+          set +e
+          for file in "$BACKUP_FILE" "$ENCRYPTED_BACKUP_FILE" "$PGSERVICEFILE" "$PGPASSFILE" "$IDENTITY_SQL" "$NEON_BRANCH_RESPONSE" "$NEON_CURL_CONFIG" "$RUNNER_TEMP"/neon-*.err; do
+            if [ -n "${file:-}" ] && [ -f "$file" ]; then
+              shred --remove "$file"
+            fi
+          done
